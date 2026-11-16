@@ -206,6 +206,8 @@ class POSScreen extends ConsumerWidget {
       customerType: s.customerType,
       customerName: s.customerName,
       customerPhone: s.customerPhone,
+      deliveryAddress: s.orderType == 'Delivery' ? s.deliveryAddress.trim() : '',
+      isShop: s.isShop,
       tableNumber: s.selectedTable,
       status: 'pending',
       paymentMethod: s.paymentMethod,
@@ -241,6 +243,8 @@ class POSScreen extends ConsumerWidget {
     );
     if (!context.mounted) return;
     if (ok) {
+      // Printed: start the next sale with an empty cart.
+      ref.read(posProvider.notifier).clearCart();
       _snack(
         context,
         'Invoice sent to the printer',

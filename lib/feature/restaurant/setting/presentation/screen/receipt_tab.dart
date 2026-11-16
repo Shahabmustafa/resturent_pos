@@ -253,6 +253,20 @@ class ReceiptTab extends ConsumerWidget {
                         value: s.headerNote,
                         onChanged: (v) => patch(s.copyWith(headerNote: v)),
                       ),
+                      const AppDivider(),
+                      _Toggle(
+                        label: 'Halal food (print on invoice)',
+                        value: s.showHalal,
+                        onChanged: (v) => patch(s.copyWith(showHalal: v)),
+                      ),
+                      if (s.showHalal) ...[
+                        const SizedBox(height: 12),
+                        _EditableField(
+                          label: 'Halal note',
+                          value: s.halalNote,
+                          onChanged: (v) => patch(s.copyWith(halalNote: v)),
+                        ),
+                      ],
                     ],
                   ),
                 ],

@@ -8,6 +8,8 @@ class OrderModel {
   final String? customerId;
   final String customerName;
   final String customerPhone;
+  final String deliveryAddress; // print-only; stored in delivery_orders
+  final bool isShop; // print-only: a SHOP sale prints as Takeaway
   final String tableNumber;
   final String status;
   final String paymentMethod;
@@ -32,6 +34,8 @@ class OrderModel {
     this.customerId,
     required this.customerName,
     required this.customerPhone,
+    this.deliveryAddress = '',
+    this.isShop = false,
     required this.tableNumber,
     required this.status,
     required this.paymentMethod,
@@ -77,6 +81,14 @@ class OrderModel {
     items: items ?? [],
   );
 
+  /// Order type as printed on receipts: Dine-in, Collection, Takeaway (shop)
+  /// or Delivery. Collection and shop sales are both stored as 'Takeaway'.
+  String get printType =>
+      orderType == 'Takeaway' && !isShop ? 'Collection' : orderType;
+
+  /// Big label printed above the price: DELIVERY, DINE IN, COLLECTION or TAKEAWAY.
+  String get typeBanner => printType.replaceAll('-', ' ').toUpperCase();
+
   Map<String, dynamic> toJson() => {
     'order_number': orderNumber,
     'order_type': orderType,
@@ -106,6 +118,8 @@ class OrderModel {
     customerId: customerId,
     customerName: customerName,
     customerPhone: customerPhone,
+    deliveryAddress: deliveryAddress,
+    isShop: isShop,
     tableNumber: tableNumber,
     status: status ?? this.status,
     paymentMethod: paymentMethod,

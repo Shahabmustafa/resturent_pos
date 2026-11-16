@@ -197,7 +197,11 @@ class _ReceiptPrintDialogState extends ConsumerState<ReceiptPrintDialog> {
               _pdfRow('Table', order.tableNumber),
             if (order.customerName.isNotEmpty)
               _pdfRow('Customer', order.customerName),
-            _pdfRow('Type', order.orderType),
+            if (order.customerPhone.isNotEmpty)
+              _pdfRow('Phone', order.customerPhone),
+            if (order.deliveryAddress.isNotEmpty)
+              _pdfRow('Address', order.deliveryAddress),
+            _pdfRow('Type', order.printType),
             _pdfRow('Payment', order.paymentMethod),
             _pdfRow('Date', _formatDate(order.createdAt)),
             pw.SizedBox(height: 6),
@@ -267,6 +271,28 @@ class _ReceiptPrintDialogState extends ConsumerState<ReceiptPrintDialog> {
             ),
             pw.SizedBox(height: 4),
             _dashedDivider(),
+            pw.SizedBox(height: 6),
+
+            // Order type, shown above the price
+            pw.Center(
+              child: pw.Container(
+                padding: const pw.EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 3,
+                ),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(width: 1, color: PdfColors.black),
+                ),
+                child: pw.Text(
+                  order.typeBanner,
+                  style: pw.TextStyle(
+                    fontSize: 12,
+                    fontWeight: pw.FontWeight.bold,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ),
             pw.SizedBox(height: 6),
 
             // Bill
@@ -343,6 +369,17 @@ class _ReceiptPrintDialogState extends ConsumerState<ReceiptPrintDialog> {
             ],
             pw.SizedBox(height: 10),
 
+            if (s.showHalal && s.halalNote.isNotEmpty) ...[
+              pw.Text(
+                s.halalNote,
+                style: pw.TextStyle(
+                  fontSize: 11,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+                textAlign: pw.TextAlign.center,
+              ),
+              pw.SizedBox(height: 4),
+            ],
             if (s.footerText.isNotEmpty)
               pw.Text(
                 s.footerText,
@@ -355,7 +392,11 @@ class _ReceiptPrintDialogState extends ConsumerState<ReceiptPrintDialog> {
             // Blank feed after the footer: the printer's cutter sits a few cm
             // below the print head, so without this the slip is cut before the
             // total / UNPAID / thank-you lines come out.
-            pw.SizedBox(height: 30 * PdfPageFormat.mm),
+            pw.SizedBox(height: 45 * PdfPageFormat.mm),
+            // Visible end marker: some drivers trim trailing blank space, which
+            // pulls the cut back into the content. A printed line stops that.
+            _dashedDivider(),
+            pw.SizedBox(height: 2 * PdfPageFormat.mm),
           ],
         ),
       ),
@@ -450,11 +491,15 @@ class _ReceiptPrintDialogState extends ConsumerState<ReceiptPrintDialog> {
           label,
           style: const pw.TextStyle(fontSize: 10, color: PdfColors.black),
         ),
-        pw.Text(
-          value,
-          style: pw.TextStyle(
-            fontSize: 10,
-            fontWeight: boldValue ? pw.FontWeight.bold : pw.FontWeight.normal,
+        pw.SizedBox(width: 8),
+        pw.Flexible(
+          child: pw.Text(
+            value,
+            textAlign: pw.TextAlign.right,
+            style: pw.TextStyle(
+              fontSize: 10,
+              fontWeight: boldValue ? pw.FontWeight.bold : pw.FontWeight.normal,
+            ),
           ),
         ),
       ],
@@ -611,7 +656,11 @@ class _ReceiptPreview extends StatelessWidget {
                 _RRow(l: 'Table', r: order.tableNumber),
               if (order.customerName.isNotEmpty)
                 _RRow(l: 'Customer', r: order.customerName),
-              _RRow(l: 'Type', r: order.orderType),
+              if (order.customerPhone.isNotEmpty)
+                _RRow(l: 'Phone', r: order.customerPhone),
+              if (order.deliveryAddress.isNotEmpty)
+                _RRow(l: 'Address', r: order.deliveryAddress),
+              _RRow(l: 'Type', r: order.printType),
               _RRow(l: 'Payment', r: order.paymentMethod),
               _RRow(
                 l: 'Date',
@@ -687,6 +736,26 @@ class _ReceiptPreview extends StatelessWidget {
               const SizedBox(height: 4),
               const _DashedDivider(),
               const SizedBox(height: 8),
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.black),
+                  ),
+                  child: Text(
+                    order.typeBanner,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
               _RRow(l: 'Subtotal', r: formatMoney(order.subtotal)),
               if (order.discountAmt > 0)
                 _RRow(l: 'Discount', r: '- ${formatMoney(order.discountAmt)}'),
@@ -759,6 +828,18 @@ class _ReceiptPreview extends StatelessWidget {
                 Text(
                   'Cashier: ${branch?.name ?? 'N/A'}',
                   style: const TextStyle(fontSize: 9.5, color: Colors.black45),
+                ),
+              ],
+              if (s != null && s.showHalal && s.halalNote.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  s.halalNote,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.black,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
               ],
               if (s != null && s.footerText.isNotEmpty) ...[
@@ -849,12 +930,16 @@ class _RRow extends StatelessWidget {
             fontWeight: bold ? FontWeight.w700 : FontWeight.normal,
           ),
         ),
-        Text(
-          r,
-          style: TextStyle(
-            fontSize: 11,
-            color: Colors.black,
-            fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            r,
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              fontSize: 11,
+              color: Colors.black,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+            ),
           ),
         ),
       ],

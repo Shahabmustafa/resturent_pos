@@ -8,6 +8,8 @@ class ReceiptSettings {
   final bool autoPrintKitchenToken;
   final String footerText;
   final String headerNote;
+  final bool showHalal;
+  final String halalNote;
 
   const ReceiptSettings({
     this.logoUrl,
@@ -19,6 +21,8 @@ class ReceiptSettings {
     this.autoPrintKitchenToken = true,
     this.footerText = 'Thank you for dining with us!',
     this.headerNote = 'Fresh • Halal • Hygienic',
+    this.showHalal = false,
+    this.halalNote = '100% HALAL FOOD',
   });
 
   factory ReceiptSettings.fromMap(Map<String, dynamic> m) => ReceiptSettings(
@@ -32,6 +36,8 @@ class ReceiptSettings {
     footerText:
         (m['footer_text'] as String?) ?? 'Thank you for dining with us!',
     headerNote: (m['header_note'] as String?) ?? 'Fresh • Halal • Hygienic',
+    showHalal: (m['show_halal'] as bool?) ?? false,
+    halalNote: (m['halal_note'] as String?) ?? '100% HALAL FOOD',
   );
 
   Map<String, dynamic> toMap() => {
@@ -44,6 +50,8 @@ class ReceiptSettings {
     'auto_print_kitchen_token': autoPrintKitchenToken,
     'footer_text': footerText,
     'header_note': headerNote,
+    'show_halal': showHalal,
+    'halal_note': halalNote,
     'updated_at': DateTime.now().toIso8601String(),
   };
 
@@ -57,6 +65,8 @@ class ReceiptSettings {
     bool? autoPrintKitchenToken,
     String? footerText,
     String? headerNote,
+    bool? showHalal,
+    String? halalNote,
   }) => ReceiptSettings(
     fontIndex: fontIndex ?? this.fontIndex,
     logoUrl: logoUrl ?? this.logoUrl,
@@ -67,5 +77,7 @@ class ReceiptSettings {
     autoPrintKitchenToken: autoPrintKitchenToken ?? this.autoPrintKitchenToken,
     footerText: footerText ?? this.footerText,
     headerNote: headerNote ?? this.headerNote,
+    showHalal: showHalal ?? this.showHalal,
+    halalNote: halalNote ?? this.halalNote,
   );
 }
