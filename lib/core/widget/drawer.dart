@@ -176,6 +176,45 @@ class _MainScreenState extends ConsumerState<MainScreen> {
   String _callPhone = '';
   String? _lastCallId;
   bool _callsSeen = false;
+  // Repeats the alert sound while any website order is still waiting to be accepted.
+  Timer? _alertSound;
+
+  @override
+  void dispose() {
+    _alertSound?.cancel();
+    _snooze?.cancel();
+    super.dispose();
+  }
+
+  void _syncAlertSound() {
+    if (_alerts.isEmpty) {
+      _alertSound?.cancel();
+      _alertSound = null;
+      return;
+    }
+    if (_alertSound != null) return;
+    _alertSound = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (_alerts.isEmpty || !ref.read(posSetupProvider).orderSound) return;
+      SystemSound.play(SystemSoundType.alert);
+    });
+  }
+
+  /// Marks the order as accepted (moves it out of 'pending') and clears its alert.
+  Future<void> _acceptAlert(Map<String, dynamic> order) async {
+    final id = order['id'];
+    try {
+      await ref.read(orderDatasourceProvider).updateStatus('$id', 'preparing');
+      if (!mounted) return;
+      setState(() => _alerts.removeWhere((a) => a['id'] == id));
+      _syncAlertSound();
+      ref.read(orderProvider.notifier).load(silent: true);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not accept the order. Try again.')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -248,10 +287,24 @@ class _MainScreenState extends ConsumerState<MainScreen> {
       final setup = ref.read(posSetupProvider);
       if (!setup.onlinePopup) return;
       if (setup.orderSound) SystemSound.play(SystemSoundType.alert);
-      setState(() {
-        _alerts.insert(0, order);
-        if (_alerts.length > 4) _alerts.removeLast();
-      });
+      setState(() => _alerts.insert(0, order));
+      _syncAlertSound();
+    });
+
+    // An order accepted, completed or cancelled anywhere (Orders screen, another
+    // till) no longer needs its alert.
+    ref.listen(orderProvider.select((s) => s.orders), (_, orders) {
+      if (_alerts.isEmpty) return;
+      final handled = {
+        for (final o in orders)
+          if (o.status.toLowerCase() != 'pending') o.id,
+      };
+      final before = _alerts.length;
+      _alerts.removeWhere((a) => handled.contains(a['id']));
+      if (_alerts.length != before) {
+        setState(() {});
+        _syncAlertSound();
+      }
     });
 
     // A new row in the call log pops up; rows that already existed on start do not.
@@ -290,11 +343,8 @@ class _MainScreenState extends ConsumerState<MainScreen> {
       startSale(type);
     }
 
-    void dismissAlert(Map<String, dynamic> order) =>
-        setState(() => _alerts.removeWhere((a) => a['id'] == order['id']));
-
+    // Viewing keeps the alert: it stays (with sound) until the order is accepted.
     void viewAlert(Map<String, dynamic> order) {
-      dismissAlert(order);
       navigate(POSPage.order);
       // Open the order's detail panel if the list already has it.
       final orders = ref.read(orderProvider).orders;
@@ -529,7 +579,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                         key: ValueKey(a['id']),
                         order: a,
                         onView: () => viewAlert(a),
-                        onDismiss: () => dismissAlert(a),
+                        onAccept: () => _acceptAlert(a),
                       ),
                   ],
                 ),
@@ -656,17 +706,17 @@ class _PageTopBar extends StatelessWidget {
 
 // ── Website Order Alert ───────────────────────────────────────────────────────
 /// Slides in when a customer places an order on the website: who ordered,
-/// what kind of order, and the total. Stays until viewed or closed.
+/// what kind of order, and the total. Stays (with a repeating sound) until accepted.
 class _OrderAlertCard extends StatelessWidget {
   final Map<String, dynamic> order;
   final VoidCallback onView;
-  final VoidCallback onDismiss;
+  final VoidCallback onAccept;
 
   const _OrderAlertCard({
     super.key,
     required this.order,
     required this.onView,
-    required this.onDismiss,
+    required this.onAccept,
   });
 
   static const _primary = Color(0xFFB91C1C);
@@ -755,16 +805,7 @@ class _OrderAlertCard extends StatelessWidget {
                         fontSize: 11,
                       ),
                     ),
-                  IconButton(
-                    tooltip: 'Close',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: onDismiss,
-                    icon: const SvgIcon(
-                      AppIcons.closeRounded,
-                      size: 16,
-                      color: Colors.white,
-                    ),
-                  ),
+                  const SizedBox(width: 10),
                 ],
               ),
             ),
@@ -862,24 +903,46 @@ class _OrderAlertCard extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _primary,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 11),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _primary,
+                            side: const BorderSide(color: _primary),
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                          ),
+                          onPressed: onView,
+                          child: const Text(
+                            'View',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         ),
                       ),
-                      onPressed: onView,
-                      child: const Text(
-                        'View Order',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF16A34A),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                          ),
+                          onPressed: onAccept,
+                          child: const Text(
+                            'Accept Order',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),
