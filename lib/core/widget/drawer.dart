@@ -23,6 +23,7 @@ import '../../feature/restaurant/table/presentation/screen/table_grid_screen.dar
 import '../../feature/restaurant/user_role/presentation/screen/user_role_screen.dart';
 import '../../feature/restaurant/setting/presentation/provider/branch_setting_provider.dart';
 import '../../feature/restaurant/order/presentation/provider/order_provider.dart';
+import '../../feature/restaurant/order/presentation/widget/receipt_dilog_widget.dart';
 import '../../feature/restaurant/cash_counter/presentation/cash_counter_screen.dart';
 import '../../feature/restaurant/reports/presentation/sales_report_screen.dart';
 import '../../feature/restaurant/manage/presentation/manage_screen.dart';
@@ -176,7 +177,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
   String _callPhone = '';
   String? _lastCallId;
   bool _callsSeen = false;
-  // Repeats the alert sound while any website order is still waiting to be accepted.
+  // Repeats the alert sound while any website order is still waiting to be accepted or rejected.
   Timer? _alertSound;
 
   @override
@@ -199,20 +200,98 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     });
   }
 
-  /// Marks the order as accepted (moves it out of 'pending') and clears its alert.
+  // Orders being accepted or rejected, so a double tap can't print two invoices.
+  final Set<String> _busyAlerts = {};
+
+  void _snack(String message) => ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(message)));
+
+  void _removeAlert(String id) {
+    setState(() => _alerts.removeWhere((a) => a['id'] == id));
+    _syncAlertSound();
+    ref.read(orderProvider.notifier).load(silent: true);
+  }
+
+  /// Marks the order as accepted (moves it out of 'pending'), clears its alert
+  /// and prints the invoice on the thermal printer.
   Future<void> _acceptAlert(Map<String, dynamic> order) async {
-    final id = order['id'];
+    final id = '${order['id']}';
+    if (!_busyAlerts.add(id)) return;
+    final ds = ref.read(orderDatasourceProvider);
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
-      await ref.read(orderDatasourceProvider).updateStatus('$id', 'preparing');
+      await ds.updateStatus(id, 'preparing');
       if (!mounted) return;
-      setState(() => _alerts.removeWhere((a) => a['id'] == id));
-      _syncAlertSound();
-      ref.read(orderProvider.notifier).load(silent: true);
+      _removeAlert(id);
     } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not accept the order. Try again.')),
+      if (mounted) _snack('Could not accept the order. Try again.');
+      return;
+    } finally {
+      _busyAlerts.remove(id);
+    }
+
+    var printed = false;
+    try {
+      final full = await ds.fetchOrderById(id);
+      printed = await printOrderReceipt(
+        container,
+        full.copyWith(deliveryAddress: _websiteAddress(order)),
+        silent: true,
       );
+    } catch (e) {
+      debugPrint('Invoice for accepted order failed: $e');
+    }
+    if (!printed && mounted) {
+      _snack(
+        'Order accepted, but the invoice did not print. '
+        'Check the printer and print it from Orders.',
+      );
+    }
+  }
+
+  /// Asks for confirmation, then cancels the order and its delivery job.
+  Future<void> _rejectAlert(Map<String, dynamic> order) async {
+    final id = '${order['id']}';
+    final paid = order['payment_status'] == 'Paid';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Reject order ${order['order_number'] ?? ''}?'),
+        content: Text(
+          paid
+              ? 'This order is already paid online. Rejecting it does not '
+                    'refund the customer — refund the payment in Stripe.'
+              : 'The order will be marked as cancelled.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Back'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFB91C1C),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reject Order'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    // Accepted or handled elsewhere while the dialog was open.
+    if (!_alerts.any((a) => a['id'] == order['id'])) return;
+    if (!_busyAlerts.add(id)) return;
+    try {
+      await ref.read(orderDatasourceProvider).rejectOrder(id);
+      if (!mounted) return;
+      _removeAlert(id);
+    } catch (_) {
+      if (mounted) _snack('Could not reject the order. Try again.');
+    } finally {
+      _busyAlerts.remove(id);
     }
   }
 
@@ -343,7 +422,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
       startSale(type);
     }
 
-    // Viewing keeps the alert: it stays (with sound) until the order is accepted.
+    // Viewing keeps the alert: it stays (with sound) until accepted or rejected.
     void viewAlert(Map<String, dynamic> order) {
       navigate(POSPage.order);
       // Open the order's detail panel if the list already has it.
@@ -580,6 +659,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                         order: a,
                         onView: () => viewAlert(a),
                         onAccept: () => _acceptAlert(a),
+                        onReject: () => _rejectAlert(a),
                       ),
                   ],
                 ),
@@ -705,18 +785,29 @@ class _PageTopBar extends StatelessWidget {
 }
 
 // ── Website Order Alert ───────────────────────────────────────────────────────
+/// Website notes look like "Online order (website) • Address: … • extra spicy".
+String _websiteAddress(Map<String, dynamic> order) =>
+    ((order['notes'] as String?) ?? '')
+        .split(' • ')
+        .where((p) => p.startsWith('Address: '))
+        .map((p) => p.substring('Address: '.length))
+        .firstOrNull ??
+    '';
+
 /// Slides in when a customer places an order on the website: who ordered,
-/// what kind of order, and the total. Stays (with a repeating sound) until accepted.
+/// what kind of order, and the total. Stays (with a repeating sound) until accepted or rejected.
 class _OrderAlertCard extends StatelessWidget {
   final Map<String, dynamic> order;
   final VoidCallback onView;
   final VoidCallback onAccept;
+  final VoidCallback onReject;
 
   const _OrderAlertCard({
     super.key,
     required this.order,
     required this.onView,
     required this.onAccept,
+    required this.onReject,
   });
 
   static const _primary = Color(0xFFB91C1C);
@@ -733,12 +824,7 @@ class _OrderAlertCard extends StatelessWidget {
     final total =
         double.tryParse('${order['total'] ?? 0}') ??
         0; // numeric may arrive as text
-    // Website notes look like "Online order (website) • Address: … • extra spicy".
-    final address = ((order['notes'] as String?) ?? '')
-        .split(' • ')
-        .where((p) => p.startsWith('Address: '))
-        .map((p) => p.substring('Address: '.length))
-        .firstOrNull;
+    final address = _websiteAddress(order);
     final created = DateTime.tryParse(
       order['created_at'] as String? ?? '',
     )?.toLocal();
@@ -877,7 +963,7 @@ class _OrderAlertCard extends StatelessWidget {
                       _AlertChip(formatMoney(total), strong: true),
                     ],
                   ),
-                  if (delivery && address != null && address.isNotEmpty) ...[
+                  if (delivery && address.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -918,6 +1004,25 @@ class _OrderAlertCard extends StatelessWidget {
                           onPressed: onView,
                           child: const Text(
                             'View',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _primary,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                          ),
+                          onPressed: onReject,
+                          child: const Text(
+                            'Reject',
                             style: TextStyle(fontWeight: FontWeight.w700),
                           ),
                         ),

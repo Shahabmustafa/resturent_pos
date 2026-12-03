@@ -76,6 +76,15 @@ class OrderRemoteDatasource {
   Future<void> updateStatus(String orderId, String status) async =>
       _db.from('orders').update({'status': status}).eq('id', orderId);
 
+  /// Cancels the order and any delivery job, so no rider is sent for it.
+  Future<void> rejectOrder(String orderId) async {
+    await updateStatus(orderId, 'cancelled');
+    await _db
+        .from('delivery_orders')
+        .update({'status': 'cancelled', 'rider_id': null})
+        .eq('order_id', orderId);
+  }
+
   Future<void> updateNotes(String orderId, String notes) async =>
       _db.from('orders').update({'notes': notes}).eq('id', orderId);
 

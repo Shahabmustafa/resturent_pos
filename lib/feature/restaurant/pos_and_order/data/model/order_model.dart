@@ -110,7 +110,11 @@ class OrderModel {
     'notes': notes,
   };
 
-  OrderModel copyWith({String? status, String? paymentStatus}) => OrderModel(
+  OrderModel copyWith({
+    String? status,
+    String? paymentStatus,
+    String? deliveryAddress,
+  }) => OrderModel(
     id: id,
     orderNumber: orderNumber,
     orderType: orderType,
@@ -118,7 +122,7 @@ class OrderModel {
     customerId: customerId,
     customerName: customerName,
     customerPhone: customerPhone,
-    deliveryAddress: deliveryAddress,
+    deliveryAddress: deliveryAddress ?? this.deliveryAddress,
     isShop: isShop,
     tableNumber: tableNumber,
     status: status ?? this.status,
